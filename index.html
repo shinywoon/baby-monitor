@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>아기 호흡 모니터</title>
+<meta name="claude:search" content="휴대폰 카메라로 잠든 아기의 가슴 움직임을 추적해 호흡수를 실시간으로 보여주고, 호흡 신호가 일정 시간 없으면 소리와 진동으로 경보하는 웹 앱입니다. 화면을 드래그해 가슴 영역을 지정하고, 파형 그래프와 큰 숫자로 상태를 봅니다. 어두운 야간용 화면입니다. 베이비 모니터, 무호흡 경보, 비접촉 호흡 측정.">
+<style>
+:root{color-scheme:dark;--bg:#0f1216;--panel:#171b21;--line:#262c35;--ink:#eef1f5;--dim:#8d97a5;--ok:#7cc4ff;--weak:#ffb648;--bad:#ff4d5e;--move:#c9a7ff;--cal:#9fb0c4}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:720px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:12px;min-height:100%}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+h1{font-size:20px;margin:0;font-weight:700}
+header small{color:var(--dim);font-size:13px}
+#stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:4/3;touch-action:none;border:3px solid var(--line)}
+#stage.alarm{animation:flash .6s steps(2) infinite}
+@keyframes flash{50%{border-color:var(--bad);box-shadow:0 0 0 6px var(--bad)}}
+video{width:100%;height:100%;object-fit:contain;display:block}
+#ov{position:absolute;inset:0;width:100%;height:100%}
+#hint{position:absolute;inset:auto 0 0 0;padding:10px 12px;font-size:14px;background:linear-gradient(transparent,#000c);color:#fff}
+#empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+#empty[hidden],#hint[hidden]{display:none}
+#stage.haserr{aspect-ratio:auto}#stage.haserr #empty{position:relative}#stage.haserr video,#stage.haserr #ov{display:none}
+.err{display:grid;gap:10px;justify-items:center;max-width:440px;color:var(--ink);overflow:auto;max-height:100%}
+.err b{color:var(--weak);font-size:17px}
+.err p{margin:0;white-space:pre-line;text-align:left;font-size:14px;line-height:1.5}
+.err button{flex:none;min-width:140px}
+.err small{color:var(--dim);font-size:12px}
+#empty svg{width:120px;height:auto;margin-bottom:10px}
+#status{background:var(--panel);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:center;border-left:8px solid var(--st,var(--cal))}
+#rate{font-size:52px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;grid-row:span 2}
+#rate span{font-size:15px;font-weight:500;color:var(--dim);margin-left:4px}
+#stxt{font-size:19px;font-weight:700;color:var(--st,var(--cal))}
+#sub{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+#wave{width:100%;height:84px;background:var(--panel);border-radius:14px;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:16px;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;flex:1 1 auto}
+button.main{background:var(--ok);color:#06121f;border:0;font-weight:700}
+button.stop{background:var(--bad);color:#fff;border:0;font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+button[hidden]{display:none}
+details{background:var(--panel);border-radius:14px;padding:4px 16px}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+label{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+label small{grid-column:1/-1;color:var(--dim);font-size:13px}
+input[type=number],select{font:inherit;font-size:16px;width:110px;min-height:44px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 10px}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--ok)}
+#hr{display:none;color:var(--move);font-size:14px}
+.warn{font-size:13px;color:var(--dim);margin:0}
+.warn b{color:var(--weak)}
+#msg{font-size:14px;color:var(--weak);margin:0;min-height:0}
+@media (prefers-reduced-motion:reduce){#stage.alarm{animation:none;border-color:var(--bad)}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>아기 호흡 모니터</h1><small>프로토타입 · 의료기기 아님</small></header>
+
+  <div id="stage">
+    <video id="vid" playsinline muted autoplay></video>
+    <canvas id="ov"></canvas>
+    <div id="empty">
+      <div>
+        <svg viewBox="0 0 120 80" aria-hidden="true"><ellipse cx="60" cy="66" rx="52" ry="9" fill="#1b2027"/><path d="M14 58c0-14 12-22 30-22h40c14 0 22 8 22 18v4z" fill="#2b3340"/><path d="M38 40c6-6 30-6 44 0" stroke="#7cc4ff" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="26" cy="38" r="13" fill="#e9c8a8"/><path d="M14 35a13 13 0 0 1 24-6c-6 0-14 2-24 6z" fill="#c9a07a"/><path d="M21 40h4M29 40h3" stroke="#6b4a33" stroke-width="2" stroke-linecap="round"/><path d="M94 18a10 10 0 1 0 8 15a8 8 0 1 1-8-15z" fill="#ffe7a3"/></svg>
+        <div>시작을 누르면 카메라가 켜집니다.<br>아기가 화면에 들어오게 휴대폰을 고정하세요.</div>
+      </div>
+    </div>
+    <div id="hint" hidden></div>
+  </div>
+
+  <section id="status" aria-live="polite">
+    <div id="rate">--<span>회/분</span></div>
+    <div id="stxt">대기 중</div>
+    <div id="sub">가슴 영역을 지정하고 시작하세요</div>
+    <div id="hr"></div>
+  </section>
+
+  <canvas id="wave" aria-label="호흡 파형"></canvas>
+
+  <p id="msg" hidden></p>
+
+  <div class="row">
+    <button id="start" class="main">시작</button>
+    <button id="stopBtn" class="stop" hidden>중지</button>
+    <button id="roiBtn">가슴 영역 다시 지정</button>
+  </div>
+  <div class="row">
+    <button id="silence" hidden>경보 60초 끄기</button>
+    <button id="testAlarm">경보음 테스트</button>
+    <button id="flip">카메라 전환</button>
+  </div>
+
+  <details>
+    <summary>설정</summary>
+    <label>무호흡 경보 시간(초)<input id="apnea" type="number" min="5" max="60" step="1" value="20"><small>호흡 신호가 이 시간 이상 없으면 경보</small></label>
+    <label>민감도<input id="sens" type="number" min="0.05" max="0.6" step="0.05" value="0.25"><small>학습한 정상 호흡 세기 대비 이 비율 미만이면 '호흡 없음'. 오경보가 잦으면 낮추세요</small></label>
+    <label>기준 학습 시간(초)<input id="calib" type="number" min="10" max="120" step="5" value="30"><small>시작 직후, 조용히 자는 동안 정상 호흡 세기를 학습</small></label>
+    <label>진동 알림 (안드로이드)<input id="vib" type="checkbox" checked><small></small></label>
+    <label>심박 추정 (참고용)<input id="hrOn" type="checkbox"><small>밝은 곳에서 얼굴 영역을 따로 지정해야 합니다. 어두우면 동작하지 않습니다</small></label>
+    <label>영상 파일로 테스트<input id="file" type="file" accept="video/*"><small>녹화한 영상으로 동작을 확인할 때 사용</small></label>
+  </details>
+
+  <p class="warn"><b>의료기기가 아닙니다.</b> 영아돌연사증후군(SIDS)을 예방하지 못하며 보호자의 관찰과 안전한 수면 환경을 대신할 수 없습니다. 화면을 켜둔 채 충전기에 연결하세요. 다른 앱으로 전환하거나 화면이 꺼지면 감시가 멈춥니다.</p>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const vid = $('vid'), ov = $('ov'), wave = $('wave'), stage = $('stage');
+
+// ---------------- 설정 ----------------
+const FS = 15, BAND = [0.2, 1.3], HRBAND = [1.3, 3.2];
+const WIN = 20, RMSWIN = 6, HRWIN = 10, SMALL = 120;
+const cfgIds = ['apnea', 'sens', 'calib', 'vib', 'hrOn'];
+try { const s = JSON.parse(localStorage.getItem('bm-cfg') || '{}');
+  for (const k of cfgIds) if (k in s) { const e = $(k); e.type === 'checkbox' ? e.checked = s[k] : e.value = s[k]; }
+} catch (e) {}
+const cfg = () => ({ apnea: +$('apnea').value || 20, sens: +$('sens').value || 0.25, calib: +$('calib').value || 30,
+  vib: $('vib').checked, hrOn: $('hrOn').checked });
+for (const k of cfgIds) $(k).addEventListener('change', () => {
+  try { const o = {}; for (const j of cfgIds) { const e = $(j); o[j] = e.type === 'checkbox' ? e.checked : e.value; }
+    localStorage.setItem('bm-cfg', JSON.stringify(o)); } catch (e) {}
+  if (k === 'hrOn' && $('hrOn').checked && running) beginSelect('face');
+});
+
+// ---------------- 신호 처리 ----------------
+function resample(ts, vals, fs) {
+  const n = ts.length; if (n < 2 || ts[n - 1] - ts[0] < 1) return null;
+  const dim = vals[0].length, out = [];
+  let j = 0;
+  for (let t = ts[0]; t <= ts[n - 1]; t += 1 / fs) {
+    while (j < n - 2 && ts[j + 1] < t) j++;
+    const a = (t - ts[j]) / ((ts[j + 1] - ts[j]) || 1), r = new Array(dim);
+    for (let d = 0; d < dim; d++) r[d] = vals[j][d] + (vals[j + 1][d] - vals[j][d]) * Math.min(1, Math.max(0, a));
+    out.push(r);
+  }
+  return out;
+}
+function detrend(x) {
+  const n = x.length, mx = (n - 1) / 2; let my = 0; for (const v of x) my += v; my /= n;
+  let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += (i - mx) * (x[i] - my); sxx += (i - mx) ** 2; }
+  const b = sxx ? sxy / sxx : 0; return x.map((v, i) => v - my - b * (i - mx));
+}
+function biquad(type, f, fs) {
+  const w = 2 * Math.PI * f / fs, c = Math.cos(w), al = Math.sin(w) / (2 * Math.SQRT1_2), a0 = 1 + al;
+  const b = type === 'lp' ? [(1 - c) / 2, 1 - c, (1 - c) / 2] : [(1 + c) / 2, -(1 + c), (1 + c) / 2];
+  return [b[0] / a0, b[1] / a0, b[2] / a0, -2 * c / a0, (1 - al) / a0];
+}
+function runBq(x, q) {
+  const y = new Array(x.length); let x1 = x[0], x2 = x[0], y1 = 0, y2 = 0;
+  // 첫 값으로 상태를 맞춰 시작 과도응답 감소
+  const g = (q[0] + q[1] + q[2]) / (1 + q[3] + q[4]); y1 = y2 = x[0] * g;
+  for (let i = 0; i < x.length; i++) { const v = q[0] * x[i] + q[1] * x1 + q[2] * x2 - q[3] * y1 - q[4] * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; }
+  return y;
+}
+function bandpass(x, band, fs) {
+  const pad = Math.min(x.length - 1, Math.round(fs * 3));
+  if (pad < 6) return null;
+  const head = [], tail = [];
+  for (let i = pad; i > 0; i--) head.push(2 * x[0] - x[i]);
+  for (let i = 1; i <= pad; i++) tail.push(2 * x[x.length - 1] - x[x.length - 1 - i]);
+  let y = head.concat(x, tail);
+  const hp = biquad('hp', band[0], fs), lp = biquad('lp', band[1], fs);
+  for (let k = 0; k < 2; k++) { y = runBq(runBq(runBq(runBq(y, hp), hp), lp), lp); y.reverse(); }
+  return y.slice(pad, pad + x.length);
+}
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const p = i + k, q = p + len / 2, tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+        re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } } }
+}
+function domFreq(x, band, fs) {
+  const n = x.length, N = Math.max(4096, 1 << Math.ceil(Math.log2(n)));
+  const re = new Float64Array(N), im = new Float64Array(N); let m = 0; for (const v of x) m += v; m /= n;
+  for (let i = 0; i < n; i++) re[i] = (x[i] - m) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+  fft(re, im);
+  let best = -1, bi = -1, tot = 0; const pw = [];
+  for (let k = 0; k <= N / 2; k++) { const f = k * fs / N; if (f < band[0] || f > band[1]) continue;
+    const p = re[k] ** 2 + im[k] ** 2; pw.push([f, p]); tot += p; if (p > best) { best = p; bi = pw.length - 1; } }
+  if (bi < 0 || !tot) return [null, 0];
+  const f0 = pw[bi][0]; let near = 0; for (const [f, p] of pw) if (Math.abs(f - f0) <= 0.08) near += p;
+  return [f0, near / tot];
+}
+
+// ---------------- 호흡 추정 ----------------
+const B = { ts: [], fl: [], prev: null, base: null, cal: [], t0: null, nbSince: null, lastMove: -1e9,
+  state: 'IDLE', rate: null, q: 0, rms: 0, wave: [] };
+function resetB() { Object.assign(B, { ts: [], fl: [], prev: null, base: null, cal: [], t0: null, nbSince: null,
+  lastMove: -1e9, state: 'CAL', rate: null, q: 0, rms: 0, wave: [] }); }
+
+const sc = document.createElement('canvas'), sx = sc.getContext('2d', { willReadFrequently: true });
+const fc = document.createElement('canvas'), fx = fc.getContext('2d', { willReadFrequently: true });
+fc.width = fc.height = 24;
+
+function grabGray(r) {
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  const rx = r.x * vw, ry = r.y * vh, rw = r.w * vw, rh = r.h * vh;
+  const s = SMALL / Math.max(rw, rh), w = Math.max(8, Math.round(rw * s)), h = Math.max(8, Math.round(rh * s));
+  if (sc.width !== w || sc.height !== h) { sc.width = w; sc.height = h; }
+  sx.drawImage(vid, rx, ry, rw, rh, 0, 0, w, h);
+  const d = sx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  // 3x3 박스 블러
+  const o = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { let a = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) a += g[(y + dy) * w + x + dx]; o[y * w + x] = a / 9; }
+  return { g: o, w, h, s };
+}
+
+function updateB(t, r) {
+  const c = cfg();
+  if (B.t0 === null) B.t0 = t;
+  const cur = grabGray(r), p = B.prev; B.prev = cur;
+  if (!p || p.w !== cur.w || p.h !== cur.h) return;
+  // 전역 루카스-카나데: 영역 전체의 평균 이동(dx, dy)을 최소제곱으로 추정
+  const { w, h } = cur; let a = 0, b = 0, d = 0, e = 0, f = 0, mad = 0, n = 0;
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const i = y * w + x;
+    const ix = ((cur.g[i + 1] - cur.g[i - 1]) + (p.g[i + 1] - p.g[i - 1])) / 4;
+    const iy = ((cur.g[i + w] - cur.g[i - w]) + (p.g[i + w] - p.g[i - w])) / 4;
+    const it = cur.g[i] - p.g[i];
+    a += ix * ix; b += ix * iy; d += iy * iy; e += ix * it; f += iy * it; mad += Math.abs(it); n++;
+  }
+  const det = a * d - b * b; if (!det) return;
+  const dx = (-(d * e) + b * f) / det / cur.s, dy = (b * e - a * f) / det / cur.s;
+  mad /= n;
+  const move = Math.hypot(dx, dy) > 1.5 || mad > 10;
+  if (move) B.lastMove = t;
+  B.ts.push(t); B.fl.push([dx, dy]);
+  while (B.ts.length && t - B.ts[0] > WIN + 2) { B.ts.shift(); B.fl.shift(); }
+
+  const u = resample(B.ts, B.fl, FS); if (!u || u.length < FS * 4) return;
+  // 주 움직임 방향(PCA) 투영 -> 속도 -> 적분 -> 변위
+  let mx = 0, my = 0; for (const [x, y] of u) { mx += x; my += y; } mx /= u.length; my /= u.length;
+  let sxx = 0, sxy = 0, syy = 0; for (const [x, y] of u) { sxx += (x - mx) ** 2; sxy += (x - mx) * (y - my); syy += (y - my) ** 2; }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(th), uy = Math.sin(th);
+  let acc = 0; const disp = u.map(([x, y]) => (acc += ((x - mx) * ux + (y - my) * uy) / FS));
+  const fl = bandpass(detrend(disp), BAND, FS); if (!fl) return;
+  B.wave = fl;
+  const k = Math.min(fl.length, RMSWIN * FS); let ss = 0; for (let i = fl.length - k; i < fl.length; i++) ss += fl[i] ** 2;
+  B.rms = Math.sqrt(ss / k);
+  if (fl.length >= FS * 8) { const [fr, q] = domFreq(fl, BAND, FS); B.rate = fr ? fr * 60 : null; B.q = q; }
+
+  const moving = t - B.lastMove < 3, el = t - B.t0;
+  if (B.base === null) {
+    B.state = 'CAL';
+    if (!moving && el > 8) B.cal.push(B.rms);
+    if (el >= c.calib && B.cal.length >= 10) { const s = B.cal.slice().sort((x, y) => x - y); B.base = s[s.length >> 1]; }
+    return;
+  }
+  if (moving) { B.state = 'MOVE'; B.nbSince = null; return; }
+  if (B.rms >= c.sens * B.base) { B.nbSince = null; B.state = 'OK';
+    // 정상 범위(기준의 0.6~1.6배)일 때만 기준값을 천천히 갱신: 호흡이 서서히 약해질 때 기준이 따라 내려가지 않게
+    if (B.rms > 0.6 * B.base && B.rms < 1.6 * B.base) B.base = 0.998 * B.base + 0.002 * B.rms; }
+  else { if (B.nbSince === null) B.nbSince = t; B.state = t - B.nbSince >= c.apnea ? 'ALARM' : 'WEAK'; }
+}
+const nbDur = () => B.nbSince === null || !B.ts.length ? 0 : B.ts[B.ts.length - 1] - B.nbSince;
+
+// ---------------- 심박 (rPPG, POS) ----------------
+const H = { ts: [], rgb: [], bpm: null, q: 0 };
+function updateH(t, r) {
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  fx.drawImage(vid, r.x * vw, r.y * vh, r.w * vw, r.h * vh, 0, 0, 24, 24);
+  const d = fx.getImageData(0, 0, 24, 24).data; let R = 0, G = 0, Bl = 0;
+  for (let j = 0; j < d.length; j += 4) { R += d[j]; G += d[j + 1]; Bl += d[j + 2]; }
+  const m = d.length / 4; H.ts.push(t); H.rgb.push([R / m, G / m, Bl / m]);
+  while (H.ts.length && t - H.ts[0] > HRWIN + 1) { H.ts.shift(); H.rgb.shift(); }
+  const u = resample(H.ts, H.rgb, 30); if (!u || u.length < 30 * 6) return;
+  const mean = [0, 0, 0]; for (const v of u) for (let i = 0; i < 3; i++) mean[i] += v[i] / u.length;
+  const s1 = u.map(v => v[1] / mean[1] - v[2] / mean[2]), s2 = u.map(v => v[1] / mean[1] + v[2] / mean[2] - 2 * v[0] / mean[0]);
+  const sd = a => { const mm = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - mm) ** 2, 0) / a.length); };
+  const al = sd(s1) / (sd(s2) || 1e-9), pos = s1.map((v, i) => v + al * s2[i]);
+  const f = bandpass(pos, HRBAND, 30); if (!f) return;
+  const [fr, q] = domFreq(f, HRBAND, 30); if (fr) { H.bpm = fr * 60; H.q = q; }
+}
+
+// ---------------- 경보 ----------------
+let actx = null, beepT = null, silencedUntil = 0;
+function unlockAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} }
+function beep() {
+  if (!actx) return; const t = actx.currentTime;
+  for (let i = 0; i < 3; i++) { const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'square'; o.frequency.value = i % 2 ? 660 : 880; g.gain.setValueAtTime(0.0001, t + i * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.5, t + i * 0.3 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.3 + 0.25);
+    o.connect(g).connect(actx.destination); o.start(t + i * 0.3); o.stop(t + i * 0.3 + 0.28); }
+  if (cfg().vib && navigator.vibrate) navigator.vibrate([400, 150, 400]);
+}
+function setAlarm(on) {
+  stage.classList.toggle('alarm', on); $('silence').hidden = !on;
+  if (on && !beepT) { beep(); beepT = setInterval(beep, 1500); }
+  if (!on && beepT) { clearInterval(beepT); beepT = null; if (navigator.vibrate) navigator.vibrate(0); }
+}
+
+// ---------------- 영역 지정 (드래그) ----------------
+let roi = { x: 0.3, y: 0.35, w: 0.4, h: 0.3 }, face = null, selecting = null, drag = null;
+try { const s = JSON.parse(localStorage.getItem('bm-roi') || 'null'); if (s && s.w > 0.02) roi = s; } catch (e) {}
+function videoRect() { // 화면상의 실제 영상 표시 영역 (object-fit: contain 반영)
+  const r = stage.getBoundingClientRect(), vw = vid.videoWidth || 4, vh = vid.videoHeight || 3;
+  const s = Math.min(r.width / vw, r.height / vh), w = vw * s, h = vh * s;
+  return { l: r.left + (r.width - w) / 2, t: r.top + (r.height - h) / 2, w, h, ox: (r.width - w) / 2, oy: (r.height - h) / 2 };
+}
+const norm = e => { const v = videoRect(); return [Math.min(1, Math.max(0, (e.clientX - v.l) / v.w)), Math.min(1, Math.max(0, (e.clientY - v.t) / v.h))]; };
+function beginSelect(kind) {
+  selecting = kind; $('hint').hidden = false;
+  $('hint').textContent = kind === 'face' ? '아기 얼굴(이마~볼) 부분을 손가락으로 드래그하세요' : '아기 가슴~배 부분을 손가락으로 드래그하세요';
+}
+ov.addEventListener('pointerdown', e => { if (!selecting) return; ov.setPointerCapture(e.pointerId); drag = { a: norm(e), b: norm(e) }; });
+ov.addEventListener('pointermove', e => { if (drag) drag.b = norm(e); });
+ov.addEventListener('pointerup', () => {
+  if (!drag) return; const [x1, y1] = drag.a, [x2, y2] = drag.b;
+  const r = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }; drag = null;
+  if (r.w < 0.05 || r.h < 0.05) { $('hint').textContent = '영역이 너무 작습니다. 다시 드래그하세요'; return; }
+  if (selecting === 'face') { face = r; H.ts = []; H.rgb = []; H.bpm = null; }
+  else { roi = r; try { localStorage.setItem('bm-roi', JSON.stringify(r)); } catch (e) {} resetB(); }
+  selecting = null; $('hint').hidden = true;
+});
+
+// ---------------- 그리기 ----------------
+const COL = { CAL: '--cal', OK: '--ok', MOVE: '--move', WEAK: '--weak', ALARM: '--bad', IDLE: '--cal' };
+const TXT = { CAL: '기준 학습 중…', OK: '숨 쉬고 있어요', MOVE: '움직임 감지', WEAK: '호흡 신호 약함', ALARM: '호흡 신호 없음!', IDLE: '대기 중' };
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function fit(cv) { const d = devicePixelRatio || 1, w = cv.clientWidth * d, h = cv.clientHeight * d;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } return d; }
+function drawBox(g, v, r, color, d, label) {
+  g.strokeStyle = color; g.lineWidth = 3 * d; g.setLineDash([]);
+  g.strokeRect((v.ox + r.x * v.w) * d, (v.oy + r.y * v.h) * d, r.w * v.w * d, r.h * v.h * d);
+  g.fillStyle = color; g.font = `${13 * d}px system-ui,sans-serif`; g.fillText(label, (v.ox + r.x * v.w + 4) * d, (v.oy + r.y * v.h - 6) * d);
+}
+function draw() {
+  const d = fit(ov), g = ov.getContext('2d'), v = videoRect(); g.clearRect(0, 0, ov.width, ov.height);
+  const color = css(COL[B.state]);
+  if (running || selecting) drawBox(g, v, roi, color, d, '가슴');
+  if (face && cfg().hrOn) drawBox(g, v, face, css('--move'), d, '얼굴');
+  if (drag) { const [x1, y1] = drag.a, [x2, y2] = drag.b; g.setLineDash([6 * d, 4 * d]); g.strokeStyle = '#fff'; g.lineWidth = 2 * d;
+    g.strokeRect((v.ox + Math.min(x1, x2) * v.w) * d, (v.oy + Math.min(y1, y2) * v.h) * d, Math.abs(x2 - x1) * v.w * d, Math.abs(y2 - y1) * v.h * d); }
+  // 파형
+  const wd = fit(wave), wg = wave.getContext('2d'); wg.clearRect(0, 0, wave.width, wave.height);
+  const w = B.wave.slice(-WIN * FS);
+  if (w.length > 2) { let m = 1e-9; for (const x of w) m = Math.max(m, Math.abs(x));
+    if (B.base) m = Math.max(m, B.base * 1.6);
+    wg.strokeStyle = color; wg.lineWidth = 2.5 * wd; wg.lineJoin = 'round'; wg.beginPath();
+    w.forEach((x, i) => { const px = i / (WIN * FS - 1) * wave.width, py = wave.height / 2 - x / m * (wave.height / 2 - 6 * wd);
+      i ? wg.lineTo(px, py) : wg.moveTo(px, py); }); wg.stroke(); }
+  // 상태
+  const st = $('status'); st.style.setProperty('--st', `var(${COL[B.state]})`);
+  $('stxt').textContent = TXT[B.state];
+  const showRate = B.rate && B.q > 0.3 && ['OK', 'CAL'].includes(B.state);
+  $('rate').firstChild.textContent = showRate ? Math.round(B.rate) : '--';
+  let sub = '';
+  if (B.state === 'CAL' && B.t0 !== null) sub = `${Math.max(0, Math.ceil(cfg().calib - (B.ts.at(-1) - B.t0)))}초 남음 · 아기가 조용히 잘 때 시작하세요`;
+  else if (B.state === 'WEAK' || B.state === 'ALARM') sub = `호흡 없음 ${Math.round(nbDur())}초 / 경보 ${cfg().apnea}초`;
+  else if (B.state === 'MOVE') sub = '크게 움직이는 중에는 호흡을 판단하지 않습니다';
+  else if (B.state === 'OK') sub = `신호 품질 ${Math.round(B.q * 100)}% · 세기 ${(B.base ? B.rms / B.base * 100 : 0).toFixed(0)}%`;
+  else sub = '가슴 영역을 지정하고 시작하세요';
+  if (Date.now() < silencedUntil && B.state === 'ALARM') sub += ' · 경보음 꺼짐';
+  $('sub').textContent = sub;
+  $('hr').style.display = cfg().hrOn && running ? 'block' : 'none';
+  $('hr').textContent = !face ? '심박: 얼굴 영역을 드래그하세요' : H.bpm ? `심박(참고용) ${Math.round(H.bpm)} bpm · 품질 ${Math.round(H.q * 100)}%` : '심박: 측정 중…';
+}
+
+// ---------------- 실행 루프 ----------------
+let running = false, stream = null, facing = 'environment', lastT = -1, wake = null, fileMode = false, lastFrameWall = 0;
+async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
+function msg(t) { $('msg').hidden = !t; $('msg').textContent = t || ''; }
+
+function tick() {
+  if (!running) return;
+  const t = fileMode ? vid.currentTime : performance.now() / 1000;
+  if (vid.readyState >= 2 && vid.videoWidth && t - lastT >= 1 / FS - 0.004 && !vid.paused) {
+    lastT = t; lastFrameWall = performance.now();
+    try { updateB(t, roi); if (cfg().hrOn && face) updateH(t, face); } catch (e) { msg('처리 오류: ' + e.message); }
+    const alarm = B.state === 'ALARM';
+    setAlarm(alarm && Date.now() >= silencedUntil);
+    if (alarm) stage.classList.add('alarm');
+  }
+  if (!fileMode && performance.now() - lastFrameWall > 5000) msg('카메라 영상이 멈췄습니다. 화면을 켜두고 이 페이지를 앞에 띄워두세요.');
+  else if ($('msg').textContent.startsWith('카메라 영상이')) msg('');
+  draw();
+  requestAnimationFrame(tick);
+}
+
+// ---------- 카메라 문제 진단 ----------
+const UA = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const INAPP = [[/KAKAOTALK/i, '카카오톡'], [/NAVER\(inapp|NAVER/i, '네이버'], [/Instagram/i, '인스타그램'], [/FBAN|FBAV/i, '페이스북'],
+  [/Line\//i, '라인'], [/DaumApps/i, '다음'], [/Claude/i, 'Claude 앱'], [/; wv\)/, '앱 내장']];
+function inAppName() { for (const [re, n] of INAPP) if (re.test(UA)) return n; return null; }
+const openOut = isIOS ? '오른쪽 아래(또는 위) 메뉴에서 "Safari로 열기"를 누르세요.' : '오른쪽 위 메뉴(⋮)에서 "다른 브라우저로 열기" 또는 "Chrome으로 열기"를 누르세요.';
+function camHelp(e) {
+  const app = inAppName();
+  let inFrame = false; try { inFrame = window.top !== window.self; } catch (x) { inFrame = true; }
+  if (inFrame)
+    return ['다른 앱이나 페이지 안에 끼워진 상태라 카메라가 막혔습니다.', 'Claude 앱 미리보기 등에서는 카메라를 쓸 수 없습니다. 주소를 복사해 Safari나 Chrome에서 직접 여세요.'];
+  if (location.protocol === 'file:' || location.protocol === 'content:')
+    return ['파일로 직접 연 상태라 카메라를 쓸 수 없습니다.', '브라우저는 https:// 주소에서만 카메라를 허용합니다. 파일을 Netlify Drop이나 GitHub Pages에 올린 뒤 그 주소로 여세요.'];
+  if (!window.isSecureContext)
+    return ['보안 주소(https)가 아니라 카메라가 막혔습니다.', `지금 주소: ${location.protocol}//${location.host}\n주소가 https:// 로 시작해야 합니다.`];
+  if (app && (!e || e.name === 'NotAllowedError' || !navigator.mediaDevices))
+    return [`${app} 안의 브라우저라 카메라가 막혔을 수 있습니다.`, openOut];
+  if (!navigator.mediaDevices?.getUserMedia)
+    return ['이 브라우저는 카메라 기능을 지원하지 않습니다.', isIOS ? 'iPhone은 Safari(iOS 14.3 이상)로 여세요.' : '최신 Chrome으로 여세요.'];
+  if (!e) return null;
+  switch (e.name) {
+    case 'NotAllowedError': case 'SecurityError': case 'NotSupportedError':
+      return ['카메라 권한이 거부되어 있습니다.', isIOS
+        ? '① 주소창 왼쪽 "가가"(또는 aA) 버튼 → 웹 사이트 설정 → 카메라 → "허용"\n② 그래도 안 되면 설정 앱 → Safari → 카메라 → "허용" (또는 "확인")\n③ 설정 앱 → 스크린 타임 → 콘텐츠 및 개인정보 보호 제한 → 카메라가 꺼져 있지 않은지 확인\n그 다음 페이지를 새로고침하세요.'
+        : '① 주소창 왼쪽 자물쇠(또는 설정) 아이콘 → 권한 → 카메라 → "허용"\n② 그래도 안 되면 휴대폰 설정 → 애플리케이션 → Chrome(사용 중인 브라우저) → 권한 → 카메라 → "앱 사용 중에만 허용"\n③ 빠른 설정 패널에서 "카메라 접근"이 꺼져 있지 않은지 확인\n그 다음 페이지를 새로고침하세요.'];
+    case 'NotReadableError': case 'AbortError':
+      return ['카메라를 다른 앱이 쓰고 있습니다.', '카메라 앱, 영상통화, 다른 브라우저 탭을 모두 닫고 다시 시작하세요. 안 되면 휴대폰을 재시작해 보세요.'];
+    case 'NotFoundError': case 'OverconstrainedError':
+      return ['사용할 수 있는 카메라를 찾지 못했습니다.', '"카메라 전환"을 눌러 다른 카메라로 시도해 보세요.'];
+    default:
+      return ['카메라를 켤 수 없습니다.', `${e.name}: ${e.message}`];
+  }
+}
+function showCamError(e) {
+  const h = camHelp(e); if (!h) return;
+  $('empty').hidden = false; stage.classList.add('haserr');
+  $('empty').innerHTML = '<div class="err"><b></b><p></p><button id="retry" class="main">다시 시도</button><small></small></div>';
+  $('empty').querySelector('b').textContent = h[0];
+  $('empty').querySelector('p').textContent = h[1];
+  $('empty').querySelector('small').textContent = `진단: ${e ? e.name : '사전 확인'} · ${location.protocol} · ${inAppName() || '일반 브라우저'}`;
+  $('retry').addEventListener('click', () => location.reload());
+  msg(h[0]);
+}
+async function startCam() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) { showCamError(null); return false; }
+  stream?.getTracks().forEach(t => t.stop()); stream = null;
+  // 1차: 원하는 해상도와 방향 / 2차: 방향만 / 3차: 아무 카메라나
+  const tries = [
+    { video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } } },
+    { video: { facingMode: facing } },
+    { video: true },
+  ];
+  let err = null;
+  for (const c of tries) {
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, ...c }); break; }
+    catch (e) { err = e; if (['NotAllowedError', 'SecurityError', 'NotSupportedError'].includes(e.name)) break; }
+  }
+  if (!stream) { showCamError(err); return false; }
+  vid.srcObject = stream;
+  try { await vid.play(); } catch (e) { /* iOS: 탭 이후 다시 재생 */ }
+  return true;
+}
+async function start() {
+  unlockAudio(); msg('');
+  if (!fileMode && !(await startCam())) return;
+  $('empty').hidden = true; stage.classList.remove('haserr'); running = true; lastT = -1; lastFrameWall = performance.now(); resetB();
+  $('start').hidden = true; $('stopBtn').hidden = false; keepAwake();
+  if (!localStorage.getItem('bm-roi')) beginSelect('chest');
+  if (cfg().hrOn && !face) setTimeout(() => !selecting && beginSelect('face'), 0);
+  requestAnimationFrame(tick);
+}
+function stop() {
+  running = false; setAlarm(false); stage.classList.remove('alarm'); B.state = 'IDLE';
+  stream?.getTracks().forEach(t => t.stop()); stream = null; if (fileMode) vid.pause();
+  try { wake?.release(); } catch (e) {} wake = null;
+  $('start').hidden = false; $('stopBtn').hidden = true; draw();
+}
+$('start').addEventListener('click', start);
+$('stopBtn').addEventListener('click', stop);
+$('roiBtn').addEventListener('click', () => beginSelect('chest'));
+$('silence').addEventListener('click', () => { silencedUntil = Date.now() + 60000; setAlarm(false); });
+$('testAlarm').addEventListener('click', () => { unlockAudio(); beep(); });
+$('flip').addEventListener('click', async () => { facing = facing === 'environment' ? 'user' : 'environment'; if (running && !fileMode) await startCam(); });
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return; stop(); fileMode = true;
+  vid.srcObject = null; vid.src = URL.createObjectURL(f); vid.loop = false; $('empty').hidden = true;
+  vid.onloadeddata = () => { vid.play(); start(); };
+  vid.onended = () => msg('영상 끝');
+});
+new ResizeObserver(draw).observe(stage);
+
+// 테스트용 훅
+window.__bm = { B, H, setRoi: r => { roi = r; resetB(); }, setFace: r => { face = r; }, start, cfg };
+draw();
+// 열자마자 카메라를 쓸 수 없는 환경인지 미리 확인
+if (camHelp(null)) showCamError(null);
+}
+</script>
+</body>
+</html>
